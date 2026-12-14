@@ -2,9 +2,24 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import vm from "node:vm"
+import { spawnSync } from "node:child_process"
 
 const clock = {}
 vm.runInNewContext(readFileSync(new URL("./Clock.js", import.meta.url), "utf8"), clock)
+
+/** Exercise a hung helper that ignores termination, then a successful retry. */
+test("stalled write releases the command slot", () => {
+    const [tool, ...args] = clock.bounded([process.execPath, "-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"])
+    const stalled = spawnSync(tool, args, {timeout: 6500})
+    assert.ifError(stalled.error)
+    assert.equal(stalled.status, 137)
+    assert.equal(clock.writeError(stalled.status, 0), "timeout")
+    assert.equal(clock.writeError(124, 0), "timeout")
+    assert.equal(clock.writeError(1, 0), "failed")
+    assert.equal(clock.writeError(0, 1), "failed")
+    const [retry, ...params] = clock.bounded(["true"])
+    assert.equal(clock.writeError(spawnSync(retry, params).status, 0), "")
+})
 
 /** Verify automatic mode and reject untrusted tooltip values. */
 test("metadata", () => {
@@ -13,14 +28,42 @@ test("metadata", () => {
     assert.equal(clock.setting("update: id:1 key:'clock.rate' value:'48000'"), null)
 })
 
-/** Ignore inactive nodes and requested timing while retaining follower errors. */
+/** Inactive nodes retain counters but do not contribute processing time. */
 test("live graph", () => {
-    const frame = {priority: 0, errors: 0}
-    clock.collect(frame, "S 1 32 44100 - - - - 9 alsa_input.sleep")
+    const frame = clock.snapshot()
+    clock.collect(frame, "S 1 32 44100 - - - 1.99 9 alsa_input.sleep")
     clock.collect(frame, "R 2 512 44100 - - - - 0 Dummy-Driver")
     clock.collect(frame, "R 3 128 48000 - - - - 2 S32LE 4 48000 alsa_input.hw_II_0")
-    clock.collect(frame, "R 4 64 44100 - - - - 1 + <img src=x>")
-    assert.deepEqual(frame, {priority: 2, quantum: 128, rate: 48000, errors: 3})
+    clock.collect(frame, "R 4 64 44100 - - - 1.12 1 + <img src=x>")
+    clock.collect(frame, "R 5 0 0 - - - 0.02 0 + TONE3000")
+    assert.equal(frame.quantum, 128)
+    assert.equal(frame.rate, 48000)
+    assert.equal(frame.peak, 112)
+    assert.equal(frame.counters[4], 1)
+})
+
+/** Reconnects, resets and unrelated disappearing nodes must not inflate warnings. */
+test("per-node relative errors", () => {
+    assert.equal(clock.increments({}, {71: 4}), 0)
+    assert.equal(clock.increments({71: 4, 68: 8}, {71: 5, 78: 9}), 1)
+    assert.equal(clock.increments({71: 5}, {71: 0}), 0)
+    assert.equal(clock.increments({71: 0, 68: 1}, {71: 1, 68: 3}), 3)
+})
+
+/** Only interfaces offering both profiles should expose controls. */
+test("card selection and commands", () => {
+    const card = {name: "alsa_card.usb-SSL_2-00", active_profile: "pro-audio",
+        properties: {"device.description": "<img src=x>"},
+        profiles: {HiFi: {available: true}, "pro-audio": {available: true}}}
+    const devices = clock.interfaces(JSON.stringify([card, {...card, profiles: {off: {}}}, {...card, name: "--server=x"}]))
+    assert.equal(devices.length, 1)
+    assert.ok(!devices[0].label.includes("<"))
+    assert.equal(devices[0].active, "pro-audio")
+    assert.deepEqual([...clock.profileCommand(devices[0], "HiFi")], ["pactl", "set-card-profile", card.name, "HiFi"])
+    assert.throws(() => clock.profileCommand(devices[0], "off"))
+    assert.throws(() => clock.profileCommand({...devices[0], pro: false}, "pro-audio"))
+    assert.throws(() => clock.interfaces("{}"))
+    assert.throws(() => clock.interfaces("x".repeat(2097153)))
 })
 
 /** Verify both independent reset commands and prevent invalid writes. */

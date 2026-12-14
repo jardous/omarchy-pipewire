@@ -2,15 +2,15 @@
   "schemaVersion": 1,
   "id": "jiri.pipewire",
   "name": "PipeWire Clock",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Jiri Popek",
   "license": "MIT",
-  "description": "Set PipeWire and JACK buffer size and sample rate.",
+  "description": "Pro audio on Omarchy: switch PipeWire and JACK buffers, sample rates and interface profiles, and monitor DSP load and XRUNs.",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
   "barWidget": {
     "displayName": "PipeWire Clock",
-    "description": "Live buffer, rate, period and XRUNs",
+    "description": "Pro audio controls, DSP load and XRUN alerts",
     "category": "Tools",
     "allowMultiple": false,
     "defaultSection": "right"

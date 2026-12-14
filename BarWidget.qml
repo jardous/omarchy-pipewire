@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell.Io
+import Quickshell.Services.UPower
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -11,18 +12,23 @@ BarWidget {
     implicitWidth: button.implicitWidth
     implicitHeight: button.implicitHeight
     property bool popupOpen: false
-    property bool failed: false
+    property string writeError: ""
     property var config: ({})
-    property var frame: ({priority: 0, errors: 0})
-    property var live: ({})
+    property var frame: Clock.snapshot()
+    property var live: Clock.snapshot()
+    property int errors: 0
+    property var cards: []
+    property bool cardError: false
+    readonly property string errorText: strings.t("errors").arg(Commons.I18n.formatNumber(errors))
     readonly property bool online: metadata.running && monitor.running && !!config.rate && !!config.quantum
     readonly property int quantum: live.quantum || config["force-quantum"] || config.quantum || 0
     readonly property int rate: live.rate || config["force-rate"] || config.rate || 0
     readonly property string stats: live.rate
-        ? strings.t("stats").arg(Commons.I18n.formatNumber(1000 * quantum / rate, 2)).arg(Commons.I18n.formatNumber(live.errors))
+        ? strings.t("stats").arg(Commons.I18n.formatNumber(1000 * quantum / rate, 2)).arg(live.peak < 0 ? "?" : Commons.I18n.formatNumber(live.peak))
         : strings.t("idle")
 
     Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+    onPopupOpenChanged: if (popupOpen) discovery.running = true
 
     /** Let the shell dismiss the popup on outside clicks. */
     function close() { popupOpen = false }
@@ -32,20 +38,48 @@ BarWidget {
         return Commons.I18n.formatNumber(hz / 1000, hz % 1000 ? 1 : 0)
     }
 
-    /** Serialize writes and let the metadata stream confirm the selection. */
-    function applyPreset(key: string, value: int) {
+    /** Serialize changes so an earlier response cannot overwrite a later choice. */
+    function applyCommand(args) {
         if (!online || writer.running) return
-        writer.command = Clock.command(key, value)
-        failed = false
-        console.info(JSON.stringify({event: "pipewire.change", key, value}))
+        writer.tool = args[0]
+        writer.command = Clock.bounded(args)
+        writeError = ""
+        console.info(JSON.stringify({event: "pipewire.change", tool: args[0], value: args[args.length - 1]}))
         writer.running = true
     }
 
     Process {
-        id: writer
+        id: discovery
+        command: Clock.bounded(["pactl", "-f", "json", "list", "cards"])
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.cards = Clock.interfaces(text)
+                    root.cardError = false
+                } catch (error) {
+                    root.cards = []
+                    root.cardError = true
+                    console.error(JSON.stringify({event: "pipewire.invalid_cards"}))
+                }
+            }
+        }
         onExited: (code, status) => {
-            root.failed = code !== 0 || status !== 0
-            if (root.failed) console.error(JSON.stringify({event: "pipewire.write_failed", code, status}))
+            if (code !== 0 || status !== 0) {
+                root.cardError = true
+                root.cards = []
+                console.error(JSON.stringify({event: "pipewire.discovery_failed", code, status}))
+            }
+        }
+    }
+
+    Process {
+        id: writer
+        property string tool: ""
+        onExited: (code, status) => {
+            root.writeError = Clock.writeError(code, status)
+            if (root.writeError)
+                console.error(JSON.stringify({event: "pipewire.write_failed", tool: writer.tool, reason: root.writeError, code, status}))
+            if (writer.tool === "pactl") discovery.running = true
         }
     }
 
@@ -77,16 +111,17 @@ BarWidget {
             onRead: line => {
                 // Publish whole snapshots so a follower never flashes on the bar.
                 if (/^S\s+ID\s+QUANT/.test(line)) {
+                    root.errors += Clock.increments(root.live.counters, root.frame.counters)
                     root.live = root.frame
-                    root.frame = {priority: 0, errors: 0}
+                    root.frame = Clock.snapshot()
                 } else {
                     Clock.collect(root.frame, line)
                 }
             }
         }
         onExited: code => {
-            root.live = {}
-            root.frame = {priority: 0, errors: 0}
+            root.live = Clock.snapshot()
+            root.frame = Clock.snapshot()
             root.close()
             console.error(JSON.stringify({event: "pipewire.monitor_exit", code}))
         }
@@ -98,7 +133,8 @@ BarWidget {
         bar: root.bar
         text: !root.online ? "PW" : root.vertical ? "PW"
             : Commons.I18n.formatNumber(root.quantum) + " / " + root.khz(root.rate) + " kHz"
-        tooltipText: root.online ? "PipeWire · " + root.stats : strings.t("offline")
+        active: root.errors > 0
+        tooltipText: root.online ? "PipeWire · " + root.stats + "\n" + root.errorText : strings.t("offline")
         onPressed: {
             if (root.online) root.popupOpen = !root.popupOpen
             else {
@@ -135,9 +171,20 @@ BarWidget {
                 enabled: !writer.running
                 text: !modelData ? strings.t("auto") : choices.keyName === "force-rate"
                     ? root.khz(modelData) : Commons.I18n.formatNumber(modelData)
-                onClicked: root.applyPreset(choices.keyName, modelData)
+                onClicked: root.applyCommand(Clock.command(choices.keyName, modelData))
             }
         }
+    }
+
+    component ProfileButton: Button {
+        required property var card
+        required property string profile
+        width: (parent.width - Style.space(4)) / 2
+        text: profile === "HiFi" ? "HiFi" : "Pro Audio"
+        selected: card.active === profile
+        bordered: true
+        enabled: !selected && !writer.running && !discovery.running && (profile === "HiFi" ? card.hifi : card.pro)
+        onClicked: root.applyCommand(Clock.profileCommand(card, profile))
     }
 
     PopupCard {
@@ -154,11 +201,58 @@ BarWidget {
             spacing: Style.space(8)
             Label { text: "PipeWire · " + Commons.I18n.formatNumber(root.quantum) + " / " + root.khz(root.rate) + " kHz"; font.bold: true }
             Label { text: root.stats }
+            Row {
+                width: parent.width
+                spacing: Style.space(4)
+                Label {
+                    width: parent.width - reset.width - parent.spacing
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.errorText
+                    color: root.errors ? Commons.Color.urgent : Commons.Color.popups.text
+                }
+                Button {
+                    id: reset
+                    text: strings.t("reset")
+                    bordered: true
+                    onClicked: root.errors = 0
+                }
+            }
             Label { text: strings.t("buffer"); font.bold: true }
             Choices { keyName: "force-quantum"; options: Clock.buffers }
             Label { text: strings.t("rate"); font.bold: true }
             Choices { keyName: "force-rate"; options: Clock.rates }
-            Label { visible: root.failed; text: strings.t("failed") }
+            Repeater {
+                model: root.cards
+                delegate: Column {
+                    id: device
+                    required property var modelData
+                    width: column.width
+                    spacing: Style.space(4)
+                    Label { text: device.modelData.label; font.bold: true }
+                    Row {
+                        width: parent.width
+                        spacing: Style.space(4)
+                        ProfileButton { card: device.modelData; profile: "HiFi" }
+                        ProfileButton { card: device.modelData; profile: "pro-audio" }
+                    }
+                }
+            }
+            Label { visible: root.cardError; text: strings.t("cardError") }
+            Button {
+                width: parent.width
+                visible: PowerProfiles.hasPerformanceProfile
+                enabled: !writer.running
+                bordered: true
+                selected: PowerProfiles.profile === PowerProfile.Performance
+                text: strings.t(selected ? "performanceOn" : "performanceOff")
+                tooltipText: strings.t(selected ? "toBalanced" : "toPerformance")
+                onClicked: root.applyCommand(["powerprofilesctl", "set", selected ? "balanced" : "performance"])
+            }
+            Label {
+                visible: root.writeError !== ""
+                text: visible ? strings.t(root.writeError) : ""
+                color: Commons.Color.urgent
+            }
         }
     }
 }

@@ -2,8 +2,16 @@
   "auto": "Auto",
   "buffer": "Vyrovnávací paměť (snímky)",
   "rate": "Vzorkovací frekvence (kHz)",
-  "stats": "Perioda: %1 ms    XRUNy / chyby: %2",
+  "stats": "Perioda: %1 ms    Špička DSP: %2%",
+  "errors": "XRUNy / chyby: %1",
+  "reset": "Vynulovat",
+  "cardError": "Nelze načíst zvukové profily.",
+  "performanceOn": "Výkon pro audio: Zapnuto",
+  "performanceOff": "Výkon pro audio: Vypnuto",
+  "toBalanced": "Přepnout systém na vyvážený režim",
+  "toPerformance": "Přepnout systém na vysoký výkon",
   "idle": "Neaktivní: zobrazeny nastavené hodnoty",
-  "failed": "Nastavení selhalo. Zkontrolujte PipeWire.",
+  "failed": "Nastavení se nepodařilo použít. Zkuste ho vybrat znovu.",
+  "timeout": "Časový limit vypršel. Zkontrolujte nastavení a zkuste ho vybrat znovu.",
   "offline": "PipeWire není dostupný. Kliknutím se znovu připojíte."
 }

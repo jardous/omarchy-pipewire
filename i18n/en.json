@@ -2,8 +2,16 @@
   "auto": "Auto",
   "buffer": "Buffer (frames)",
   "rate": "Sample rate (kHz)",
-  "stats": "Period: %1 ms    XRUNs / errors: %2",
+  "stats": "Period: %1 ms    Peak DSP: %2%",
+  "errors": "XRUNs / errors: %1",
+  "reset": "Reset",
+  "cardError": "Could not read audio profiles.",
+  "performanceOn": "Audio performance: On",
+  "performanceOff": "Audio performance: Off",
+  "toBalanced": "Switch system power to Balanced",
+  "toPerformance": "Switch system power to Performance",
   "idle": "Idle: showing configured values",
-  "failed": "Setting failed. Check PipeWire.",
+  "failed": "Could not apply this setting. Select it again to retry.",
+  "timeout": "No response. Check the setting and select it again to retry.",
   "offline": "PipeWire unavailable. Click to reconnect."
 }
