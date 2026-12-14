@@ -7,6 +7,19 @@ import { spawnSync } from "node:child_process"
 const clock = {}
 vm.runInNewContext(readFileSync(new URL("./Clock.js", import.meta.url), "utf8"), clock)
 
+/** Classify startup presets independently of observed graph rates. */
+test("saved pair and temporary experiments", () => {
+    const saved = clock.parseSaved("128 48000\n")
+    assert.equal(clock.mode(saved, false, 128, 48000), "persistent")
+    assert.equal(clock.mode(saved, true, 128, 48000), "temporary")
+    assert.equal(clock.mode(saved, false, 64, 48000), "temporary")
+    assert.equal(clock.mode(clock.parseSaved("none\n"), false, 0, 0), "auto")
+    assert.equal(clock.mode(clock.parseSaved("0 48000"), false, 0, 48000), "persistent")
+    assert.equal(clock.parseSaved("<img src=x>"), null)
+    assert.equal(clock.parseSaved("32 99999"), null)
+    assert.equal(clock.mode(null, false, 0, 0), "")
+})
+
 /** Exercise a hung helper that ignores termination, then a successful retry. */
 test("stalled write releases the command slot", () => {
     const [tool, ...args] = clock.bounded([process.execPath, "-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"])
@@ -44,6 +57,9 @@ test("live graph", () => {
 
 /** Reconnects, resets and unrelated disappearing nodes must not inflate warnings. */
 test("per-node relative errors", () => {
+    const connecting = clock.snapshot()
+    clock.collect(connecting, "C 71 0 0 --- --- --- --- 0 alsa_input.usb")
+    assert.equal(clock.increments(connecting.counters, {71: 124}), 0)
     assert.equal(clock.increments({}, {71: 4}), 0)
     assert.equal(clock.increments({71: 4, 68: 8}, {71: 5, 78: 9}), 1)
     assert.equal(clock.increments({71: 5}, {71: 0}), 0)

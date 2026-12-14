@@ -13,6 +13,11 @@ BarWidget {
     implicitHeight: button.implicitHeight
     property bool popupOpen: false
     property string writeError: ""
+    readonly property string helper: decodeURIComponent(Qt.resolvedUrl("settings.py").toString().replace(/^file:\/\//, ""))
+    property var saved: null
+    property bool temporary: false
+    readonly property string mode: Clock.mode(saved, temporary, config["force-quantum"], config["force-rate"])
+    readonly property bool canEdit: online && !writer.running && !reader.running && saved !== null
     property var config: ({})
     property var frame: Clock.snapshot()
     property var live: Clock.snapshot()
@@ -28,7 +33,56 @@ BarWidget {
         : strings.t("idle")
 
     Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
-    onPopupOpenChanged: if (popupOpen) discovery.running = true
+    onPopupOpenChanged: {
+        if (popupOpen) {
+            discovery.running = true
+            if (!writer.running) reader.running = true
+        }
+    }
+
+    /** Run only the bundled helper with literal arguments. */
+    function settingsCommand(action, values) {
+        return ["/usr/bin/python3", "-I", helper, action].concat(values)
+    }
+
+    /** Preserve the startup pair during temporary low-latency experiments. */
+    function chooseMode(choice) {
+        if (!canEdit) return
+        if (choice === "temporary") {
+            temporary = true
+            writeError = ""
+        } else if (choice === "auto") {
+            applyCommand(settingsCommand("auto", []))
+        } else if (choice === "persistent") {
+            applyCommand(settingsCommand("save", [String(config["force-quantum"]), String(config["force-rate"])]))
+        }
+    }
+
+    /** Persist only changes explicitly made in Persistent mode. */
+    function choosePreset(key, value) {
+        if (!canEdit) return
+        if (mode === "persistent") {
+            const frames = key === "force-quantum" ? value : config["force-quantum"]
+            const hz = key === "force-rate" ? value : config["force-rate"]
+            applyCommand(settingsCommand("save", [String(frames), String(hz)]))
+        } else {
+            applyCommand(Clock.command(key, value))
+        }
+    }
+
+    Process {
+        id: reader
+        command: Clock.bounded(root.settingsCommand("status", []))
+        stdout: StdioCollector {
+            onStreamFinished: root.saved = Clock.parseSaved(text)
+        }
+        onExited: (code, status) => {
+            if (code !== 0 || status !== 0) {
+                root.saved = null
+                console.error(JSON.stringify({event: "pipewire.settings_read_failed", code, status}))
+            }
+        }
+    }
 
     /** Let the shell dismiss the popup on outside clicks. */
     function close() { popupOpen = false }
@@ -80,6 +134,10 @@ BarWidget {
             if (root.writeError)
                 console.error(JSON.stringify({event: "pipewire.write_failed", tool: writer.tool, reason: root.writeError, code, status}))
             if (writer.tool === "pactl") discovery.running = true
+            if (writer.tool === "/usr/bin/python3") {
+                if (!root.writeError) root.temporary = false
+                reader.running = true
+            }
         }
     }
 
@@ -98,6 +156,7 @@ BarWidget {
         }
         onExited: code => {
             root.config = {}
+            root.temporary = false
             root.close()
             console.error(JSON.stringify({event: "pipewire.metadata_exit", code}))
         }
@@ -168,10 +227,10 @@ BarWidget {
                 horizontalPadding: Style.space(3)
                 bordered: true
                 selected: root.config[choices.keyName] === modelData
-                enabled: !writer.running
+                enabled: root.canEdit
                 text: !modelData ? strings.t("auto") : choices.keyName === "force-rate"
                     ? root.khz(modelData) : Commons.I18n.formatNumber(modelData)
-                onClicked: root.applyCommand(Clock.command(choices.keyName, modelData))
+                onClicked: root.choosePreset(choices.keyName, modelData)
             }
         }
     }
@@ -193,7 +252,7 @@ BarWidget {
         bar: root.bar
         owner: root
         open: root.popupOpen
-        contentWidth: popup.fittedContentWidth(Style.space(340))
+        contentWidth: popup.fittedContentWidth(Style.space(380))
         contentHeight: popup.fittedContentHeight(column.implicitHeight)
         Column {
             id: column
@@ -216,6 +275,34 @@ BarWidget {
                     bordered: true
                     onClicked: root.errors = 0
                 }
+            }
+            Label { text: strings.t("mode"); font.bold: true }
+            Row {
+                id: modes
+                width: parent.width
+                spacing: Style.space(4)
+                Repeater {
+                    model: ["auto", "temporary", "persistent"]
+                    delegate: Button {
+                        required property string modelData
+                        width: (modes.width - 2 * modes.spacing) / 3
+                        horizontalPadding: Style.space(2)
+                        text: strings.t(modelData)
+                        tooltipText: strings.t(modelData + "Hint")
+                        selected: root.mode === modelData
+                        enabled: root.canEdit
+                        bordered: true
+                        onClicked: root.chooseMode(modelData)
+                    }
+                }
+            }
+            Label {
+                visible: !reader.running
+                text: !root.saved ? strings.t("settingsError")
+                    : !root.saved.length ? strings.t("notSaved")
+                    : strings.t("nextStart")
+                        .arg(root.saved[0] ? Commons.I18n.formatNumber(root.saved[0]) : strings.t("auto"))
+                        .arg(root.saved[1] ? root.khz(root.saved[1]) + " kHz" : strings.t("auto"))
             }
             Label { text: strings.t("buffer"); font.bold: true }
             Choices { keyName: "force-quantum"; options: Clock.buffers }

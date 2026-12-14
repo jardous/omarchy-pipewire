@@ -5,13 +5,14 @@ for recording, live monitoring or guitar processing, then watch for dropouts
 while you play. Switch buffer size and sample rate without leaving your DAW.
 This also affects JACK clients using PipeWire, not a standalone JACK server.
 
-![Bar showing 1024 frames at 48 kHz](preview.png)
+<img src="preview.png" width="376" alt="PipeWire Clock panel with startup modes, buffer, sample rate, XRUN counter and SSL 2 Mk II interface controls">
 
 ## Dependencies
 
 Built on Omarchy 4.6.1. Requires a running PipeWire session, `pw-top` and
 `pw-metadata` (Arch package `pipewire`), and `stdbuf` and `timeout` (`coreutils`).
 Interface profiles require `pactl` (`libpulse`) and `pipewire-pulse`.
+Clock modes use Python 3 (`python`) and the standard PipeWire user configuration path.
 Performance mode uses `powerprofilesctl` and a supported power profiles daemon.
 For JACK applications, use `pipewire-jack`.
 
@@ -26,7 +27,26 @@ omarchy plugin add https://github.com/jardous/omarchy-pipewire --enable
 Click the bar readout (`PW` on a vertical bar). Select a buffer from 32 to
 2048 frames or a sample rate from 44.1 to 192 kHz. Choose **Auto** separately
 for each setting to release its override. Changes affect the whole PipeWire
-session and may briefly interrupt playback. No configuration files are edited.
+session and may briefly interrupt playback.
+
+### Clock settings
+
+- **Auto** at the top clears both live overrides and deletes the saved pair.
+  Selecting a specific value afterwards starts a temporary override.
+- **Temporary** lets you experiment until PipeWire restarts. An existing
+  startup pair stays intact. The **Next start** line shows what will return.
+- **Persistent** saves the current overrides immediately and remembers further
+  buffer and rate selections. Select Temporary before experimenting again.
+  Auto in either individual row leaves just that field under PipeWire control.
+
+For example, choose 128 frames and 48 kHz, click Persistent, then choose
+Temporary and try 64 frames. On a PipeWire restart or reboot you get 128 at
+48 kHz again. Profile and power controls are separate.
+
+Persistent writes `$XDG_CONFIG_HOME/pipewire/pipewire.conf.d/90-jiri-pipewire.conf`
+(normally under `~/.config`). Its `context.exec` entries run `/usr/bin/pw-metadata`
+with fixed numeric overrides when PipeWire starts, even if the bar isn't running.
+The helper refuses to overwrite a modified or unrelated file at that path.
 
 The highlighted buttons show the requested overrides. The readout shows a
 running graph driver, preferring ALSA, or configured values while idle.
@@ -51,7 +71,9 @@ and click again to retry. Click `PW` to reconnect after a PipeWire restart.
 
 ## Removal
 
-Select **Auto** for both settings first if you want to release the overrides.
+Select **Auto** under Clock settings before removal to clear the saved file
+and release both overrides. If the plugin has already been removed, delete
+only its generated `90-jiri-pipewire.conf` and restart PipeWire when convenient.
 Interface and system power profiles remain as selected.
 
 ```sh
@@ -60,7 +82,8 @@ omarchy plugin remove jiri.pipewire
 
 ## Development
 
-Run `node --test clock.test.mjs` and `omarchy plugin validate .`.
+Run `node --test clock.test.mjs`, `python3 -B -m unittest test_settings`
+and `omarchy plugin validate .`. The Python tests use private PipeWire sockets.
 Node.js is only needed for tests.
 
 ## License

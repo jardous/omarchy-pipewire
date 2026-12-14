@@ -1,6 +1,23 @@
 var buffers = [0, 32, 64, 128, 256, 512, 1024, 2048]
 var rates = [0, 44100, 48000, 88200, 96000, 176400, 192000]
 
+/** Never send unvalidated status text into the panel. */
+function parseSaved(text) {
+    if (text.trim() === "none") return []
+    const pair = /^(\d{1,4}) (\d{1,6})$/.exec(text.trim())
+    if (!pair || !buffers.includes(Number(pair[1])) || !rates.includes(Number(pair[2]))) return null
+    return [Number(pair[1]), Number(pair[2])]
+}
+
+/** An external change should never silently become the next startup setting. */
+function mode(saved, temporary, quantum, rate) {
+    if (!saved) return ""
+    if (temporary) return "temporary"
+    if (saved.length === 2 && saved[0] === quantum && saved[1] === rate) return "persistent"
+    if (saved.length === 0 && quantum === 0 && rate === 0) return "auto"
+    return "temporary"
+}
+
 /** Bound one-shot calls without interrupting continuous graph monitors. */
 function bounded(args) {
     return ["timeout", "--foreground", "--kill-after=1s", "3s"].concat(args)
@@ -27,6 +44,8 @@ function snapshot() {
  * report requested timing, not the actual period, but can also have XRUNs. */
 function collect(frame, line) {
     const cols = line.trim().split(/\s+/, 10)
+    // Connecting nodes report placeholder zeroes before publishing their real counters.
+    if (cols[0] === "C") return
     if (!/^\d{1,10}$/.test(cols[1]) || !/^\d{1,10}$/.test(cols[8])) return
     // Keep idle nodes in the baseline so resuming cannot recount old errors.
     frame.counters[cols[1]] = Number(cols[8])
