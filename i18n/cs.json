@@ -1,0 +1,9 @@
+{
+  "auto": "Auto",
+  "buffer": "Vyrovnávací paměť (snímky)",
+  "rate": "Vzorkovací frekvence (kHz)",
+  "stats": "Perioda: %1 ms    XRUNy / chyby: %2",
+  "idle": "Neaktivní: zobrazeny nastavené hodnoty",
+  "failed": "Nastavení selhalo. Zkontrolujte PipeWire.",
+  "offline": "PipeWire není dostupný. Kliknutím se znovu připojíte."
+}

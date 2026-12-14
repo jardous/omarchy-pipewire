@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "jiri.pipewire",
+  "name": "PipeWire Clock",
+  "version": "1.0.0",
+  "author": "Jiri Popek",
+  "license": "MIT",
+  "description": "Set PipeWire and JACK buffer size and sample rate.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "PipeWire Clock",
+    "description": "Live buffer, rate, period and XRUNs",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

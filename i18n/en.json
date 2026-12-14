@@ -1,0 +1,9 @@
+{
+  "auto": "Auto",
+  "buffer": "Buffer (frames)",
+  "rate": "Sample rate (kHz)",
+  "stats": "Period: %1 ms    XRUNs / errors: %2",
+  "idle": "Idle: showing configured values",
+  "failed": "Setting failed. Check PipeWire.",
+  "offline": "PipeWire unavailable. Click to reconnect."
+}
