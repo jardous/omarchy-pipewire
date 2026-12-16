@@ -66,6 +66,30 @@ test("per-node relative errors", () => {
     assert.equal(clock.increments({71: 0, 68: 1}, {71: 1, 68: 3}), 3)
 })
 
+/** Sleep can interrupt a frame while PipeWire retains or replaces its nodes. */
+test("resume clears the alert and counts only changes after a complete frame", () => {
+    const widget = {errors: 12, live: clock.snapshot(), frame: clock.snapshot()}
+    const signal = "/org/freedesktop/login1: org.freedesktop.login1.Manager."
+    const header = "S  ID  QUANT RATE WAIT BUSY W/Q B/Q ERR FORMAT NAME"
+    widget.live.counters[59] = 4
+    clock.monitorLine(widget, "R 59 1024 48000 - - - 0.1 8 alsa_output.usb")
+    clock.handleSleepSignal(widget, signal + "PrepareForSleep (true,)")
+    clock.handleSleepSignal(widget, signal + "PrepareForShutdown (false,)")
+    assert.equal(widget.errors, 12)
+    clock.handleSleepSignal(widget, signal + "PrepareForSleep (false,)")
+    assert.equal(widget.errors, 0)
+    clock.monitorLine(widget, "R 84 0 0 - - - 0.1 1 + REAPER")
+    clock.monitorLine(widget, header)
+    clock.monitorLine(widget, "R 59 1024 48000 - - - 0.1 29 alsa_output.usb")
+    clock.monitorLine(widget, "R 84 0 0 - - - 0.1 26 + REAPER")
+    clock.monitorLine(widget, header)
+    assert.equal(widget.errors, 0)
+    assert.equal(widget.live.rate, 48000)
+    clock.monitorLine(widget, "R 59 1024 48000 - - - 0.1 30 alsa_output.usb")
+    clock.monitorLine(widget, header)
+    assert.equal(widget.errors, 1)
+})
+
 /** Only interfaces offering both profiles should expose controls. */
 test("card selection and commands", () => {
     const card = {name: "alsa_card.usb-SSL_2-00", active_profile: "pro-audio",

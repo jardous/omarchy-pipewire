@@ -60,6 +60,28 @@ function collect(frame, line) {
     frame.rate = Number(cols[3])
 }
 
+/** Ignore sleep entry and unrelated logind signals. Discard any partial frame
+ * so only a complete post-wake snapshot can establish the new baseline. */
+function handleSleepSignal(widget, line) {
+    if (line.trim() !== "/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (false,)") return
+    widget.errors = 0
+    widget.live = snapshot()
+    widget.frame = null
+}
+
+/** Publish only complete snapshots so followers never flash on the bar. */
+function monitorLine(widget, line) {
+    if (/^S\s+ID\s+QUANT/.test(line)) {
+        if (widget.frame !== null) {
+            widget.errors += increments(widget.live.counters, widget.frame.counters)
+            widget.live = widget.frame
+        }
+        widget.frame = snapshot()
+    } else if (widget.frame !== null) {
+        collect(widget.frame, line)
+    }
+}
+
 /** Count increases only. A replacement node starts a new baseline. */
 function increments(previous, current) {
     let total = 0
