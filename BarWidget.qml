@@ -163,20 +163,21 @@ BarWidget {
     }
 
     Process {
+        command: ["stdbuf", "-oL", "gdbus", "monitor", "--system",
+                  "--dest", "org.freedesktop.login1", "--object-path", "/org/freedesktop/login1"]
+        running: true
+        stdout: SplitParser {
+            onRead: line => Clock.handleSleepSignal(root, line)
+        }
+        onExited: code => console.error(JSON.stringify({event: "pipewire.sleep_monitor_exit", code}))
+    }
+
+    Process {
         id: monitor
         command: ["stdbuf", "-oL", "pw-top", "-b"]
         running: true
         stdout: SplitParser {
-            onRead: line => {
-                // Publish whole snapshots so a follower never flashes on the bar.
-                if (/^S\s+ID\s+QUANT/.test(line)) {
-                    root.errors += Clock.increments(root.live.counters, root.frame.counters)
-                    root.live = root.frame
-                    root.frame = Clock.snapshot()
-                } else {
-                    Clock.collect(root.frame, line)
-                }
-            }
+            onRead: line => Clock.monitorLine(root, line)
         }
         onExited: code => {
             root.live = Clock.snapshot()

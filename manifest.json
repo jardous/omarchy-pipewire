@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "jiri.pipewire",
   "name": "PipeWire Clock",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "author": "Jiri Popek",
   "license": "MIT",
   "description": "Pro audio on Omarchy: switch PipeWire and JACK buffers, sample rates and interface profiles, and monitor DSP load and XRUNs.",

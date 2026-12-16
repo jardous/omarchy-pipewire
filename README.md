@@ -11,6 +11,7 @@ This also affects JACK clients using PipeWire, not a standalone JACK server.
 
 Built on Omarchy 4.6.1. Requires a running PipeWire session, `pw-top` and
 `pw-metadata` (Arch package `pipewire`), and `stdbuf` and `timeout` (`coreutils`).
+Automatic reset on resume uses `gdbus` (`glib2`) and systemd-logind.
 Interface profiles require `pactl` (`libpulse`) and `pipewire-pulse`.
 Clock modes use Python 3 (`python`) and the standard PipeWire user configuration path.
 Performance mode uses `powerprofilesctl` and a supported power profiles daemon.
@@ -60,7 +61,9 @@ Period is one buffer in milliseconds, not round-trip latency.
   total CPU usage or the combined time of a processing chain.
 - **XRUNs / errors:** The bar highlights when a node's ERR count increases.
   Each node starts at its first observed count. One dropout can affect several
-  nodes. Reset clears only the widget's count and warning.
+  nodes. Reset clears only the widget's count and warning. After waking
+  from sleep, the widget clears both automatically and takes the first
+  complete snapshot as its new baseline. PipeWire's raw counters continue.
 - **Audio performance:** On selects the system Performance power profile.
   Off selects Balanced. This changes system power use, not real-time priorities
   or Omarchy's saved AC and battery preferences.
